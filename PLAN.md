@@ -35,6 +35,16 @@ Camera feed (getUserMedia, rear) ──► <video> background ◄── WebGL ov
 - **Atmospheric refraction:** optional correction near the horizon (about 0.5° at alt 0°).
 
 ### 2.2 Orientation sensing
+**Yes, it uses the gyroscope.** The phone combines three sensors, and each one covers a weakness of the others:
+
+| Sensor | What it provides | Weakness on its own |
+|---|---|---|
+| **Gyroscope** | Fast, smooth, low-noise rotation tracking. This is what makes the sky feel locked in place as you move. | Measures change only, so it drifts over time and doesn't know where north is |
+| Accelerometer | Which way is down (gravity), so it fixes tilt | Noisy while the phone moves |
+| Magnetometer | Which way is north, so it fixes heading | Jittery and thrown off by metal or electronics |
+
+The browser orientation APIs below give us this **fused** result: iOS fuses through CoreMotion, Android through its rotation-vector sensor. Gyro data is built in. If the stock fusion turns out to be too jittery, plan B is our own complementary filter. It would integrate the raw gyroscope (`Gyroscope` sensor API on Android, `DeviceMotionEvent.rotationRate` on iOS) for short-term motion, and pull slowly toward the magnetometer's heading and gravity's tilt to cancel drift.
+
 - **Android Chrome:** `AbsoluteOrientationSensor` (Generic Sensor API) returns an Earth-referenced quaternion directly. Fallback: the `deviceorientationabsolute` event.
 - **iOS Safari:** `DeviceOrientationEvent.requestPermission()`, called from a user tap. `alpha`/`beta`/`gamma` give the orientation and `webkitCompassHeading` gives the heading.
 - Convert everything to one **quaternion (world ENU → device)** and adjust for `screen.orientation.angle`.
@@ -77,12 +87,27 @@ A build script (`scripts/build-catalog.ts`) converts the raw CSV into a compact 
 6. Tap an object for an info card: name, magnitude, distance, rise/set times
 7. Location from GPS, with manual entry as a fallback
 8. Night mode (red-on-black, keeps dark adaptation)
+9. **Works fully offline** (see §4a)
+
+## 4a. Offline (required: dark-sky sites often have no signal)
+- **Installable PWA** (`vite-plugin-pwa` / Workbox). A service worker **precaches everything** on first visit: app code, the star catalog, constellation data and fonts. After one online load, the app works with no signal at all.
+- **No runtime network dependencies:** no CDNs, map tiles or remote fonts. Everything is bundled.
+- **Everything is computed on the device.** Star, planet and Moon positions need only the clock and location.
+- **GPS works without signal.** Satellite positioning doesn't need cell data, though the first fix can take 30–60 s offline. The app keeps the last known location in `localStorage` and uses it immediately, offers a manual lat/lon entry, and an error of tens of km doesn't visibly change the sky.
+- **Magnetic declination** comes from bundled World Magnetic Model coefficients, so it's calculated offline too.
+- An "Ready for offline use ✓" indicator, plus a prompt to **add to home screen**. On iOS, an installed PWA's storage is much less likely to be cleared.
+- Satellites/ISS (later) need fresh orbital data, so we'd cache the last download and show its age.
+
+## 4b. Hosting: GitHub Pages
+- A GitHub Actions workflow builds with Vite on every push to `main` and deploys `dist/` through `actions/deploy-pages`.
+- Vite `base: '/sky/'` (the site lives at `https://<user>.github.io/sky/`). Same scope for the service worker.
+- Pages serves over HTTPS, which the camera, motion sensors, GPS and service worker all require.
+- A custom domain can be added later with no code changes, except updating `base`.
 
 ### v0.2
 - Search, plus an on-screen arrow that guides you to an off-screen target
 - Time travel slider: scrub hours and days, watch the sky move
 - North calibration flow
-- Installable PWA with full offline support (service worker caches the catalog)
 
 ### Later
 - ISS and bright satellite passes
@@ -132,13 +157,13 @@ sky/
 
 | # | Milestone | Done when |
 |---|---|---|
-| 0 | Scaffold | Vite + TS + Three.js. HTTPS dev server reachable from a phone on LAN (`@vitejs/plugin-basic-ssl`). CI runs lint and tests. |
+| 0 | Scaffold | Vite + TS + Three.js. HTTPS dev server reachable from a phone on LAN (`@vitejs/plugin-basic-ssl`). CI runs lint and tests and deploys to GitHub Pages. |
 | 1 | Astro core | `astro/` tests pass. Polaris altitude ≈ latitude. Alt/az of known stars matches Stellarium within 0.1°. |
 | 2 | Static sky | Catalog pipeline built. Sky renders correctly for a given time and place with drag/zoom controls. |
 | 3 | Sensors | Sky follows the phone on iOS and Android. Permission flow, screen-rotation handling, smoothing and declination all in place. |
 | 4 | AR passthrough | Camera behind the overlay. FOV calibration. Bright stars line up with real ones on a clear night, after north calibration. |
 | 5 | Content | Planets, Moon, Sun, constellations, labels, tap-to-identify. |
-| 6 | v0.1 polish | Night mode, onboarding, offline PWA, a performance pass (steady 60 fps on a mid-range phone). |
+| 6 | v0.1 polish | Night mode, onboarding, offline PWA (verified in airplane mode), a performance pass (steady 60 fps on a mid-range phone). |
 | 7 | v0.2 | Search and guidance arrow, time slider. |
 
 ---
@@ -150,7 +175,9 @@ sky/
 | Compass inaccuracy (±5–20°) | Smoothing, declination correction, one-tap star calibration, a "wave in a figure-8" hint when readings look noisy |
 | iOS permission quirks | Explicit "Enable motion and camera" onboarding button. Test on real iOS Safari early, in milestone 3, not at the end. |
 | Unknown camera FOV on the web | Per-device defaults table plus a user calibration slider |
-| Sensor/camera access needs HTTPS | Local HTTPS dev server. Deploy to an HTTPS static host (GitHub Pages, Netlify, Cloudflare Pages). |
+| Sensor/camera access needs HTTPS | Local HTTPS dev server. GitHub Pages serves over HTTPS. |
+| iOS clears website storage for sites not opened in a while | Encourage "Add to Home Screen". Installed PWAs keep their cache. |
+| Offline GPS fix is slow | Use the cached last location right away and refine when the fix arrives |
 | Gimbal issues near zenith | Quaternions throughout, never Euler angles past the input stage |
 | Battery and heat | Pause rendering when hidden, limit to 30 fps when still, stop the camera when AR is off |
 
@@ -163,9 +190,11 @@ sky/
 
 ---
 
-## 9. Open questions
-1. Web/PWA first, or straight to native?
-2. Which devices must work on day one (iOS version range, Android floor)?
-3. Is offline use a requirement (stargazing sites often have no signal)?
-4. Licensing: is CC BY-SA attribution for the catalog data acceptable?
-5. Hosting and domain?
+## 9. Decisions
+- **Platform:** web app / PWA
+- **Hosting:** GitHub Pages
+- **Offline:** required
+
+## 10. Open questions
+1. Which devices must work on day one (iOS version range, Android floor)?
+2. Licensing: is CC BY-SA attribution for the catalog data acceptable? (An "About / Credits" screen would cover it.)
