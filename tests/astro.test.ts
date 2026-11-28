@@ -130,3 +130,30 @@ describe('star colour', () => {
     expect(betelgeuse[0] - betelgeuse[2]).toBeGreaterThan(rigel[0] - rigel[2]);
   });
 });
+
+import { artPixelToVec, solveArtTransform } from '../src/render/art';
+
+describe('constellation artwork placement', () => {
+  const anchors = [
+    { x: 26, y: 75, v: radecToVec(206.885 * DEG, 49.313 * DEG) }, // Alkaid
+    { x: 452, y: 272, v: radecToVec(127.566 * DEG, 60.718 * DEG) }, // Muscida (o UMa)
+    { x: 258, y: 394, v: radecToVec(154.274 * DEG, 42.914 * DEG) }, // μ UMa
+  ];
+  const t = solveArtTransform(anchors)!;
+  it('maps each anchor pixel exactly onto its star', () => {
+    for (const a of anchors) {
+      const v = artPixelToVec(t, a.x, a.y);
+      for (let c = 0; c < 3; c++) expect(v[c]).toBeCloseTo(a.v[c], 9);
+    }
+  });
+  it('places the image centre between the anchors, on the unit sphere', () => {
+    const v = artPixelToVec(t, 256, 256);
+    expect(Math.hypot(...v)).toBeCloseTo(1, 9);
+    const dec = Math.asin(v[2]) / DEG;
+    expect(dec).toBeGreaterThan(40);
+    expect(dec).toBeLessThan(65);
+  });
+  it('rejects collinear anchors', () => {
+    expect(solveArtTransform([{ x: 0, y: 0, v: [1, 0, 0] }, { x: 1, y: 1, v: [0, 1, 0] }, { x: 2, y: 2, v: [0, 0, 1] }])).toBeNull();
+  });
+});

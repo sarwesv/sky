@@ -206,6 +206,8 @@ sky/
 - [x] M5 Content: Sun, phase-lit Moon, planets, constellation lines and names, tap-to-identify with rise/set times
 - [x] M6 Polish: night mode, onboarding, offline PWA (precaches app and data), wake lock
 - [x] M7 Search with guidance arrow, time-travel slider
+- [x] Constellation figures: Stellarium/Johan Meuris illustrations warped onto the sky via 3 anchor stars each (85 constellations, ~0.8 MB, cached offline)
+- [x] "Show on screen" for objects that aren't currently visible (below horizon, daylight, too faint): the view flies to the object with see-through ground; visible objects get the guidance arrow
 - [ ] Field test on real iOS and Android devices under a clear sky (the remaining risk: compass accuracy, camera FOV defaults)
 
 ## 11. Open questions

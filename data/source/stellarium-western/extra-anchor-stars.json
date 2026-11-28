@@ -1,0 +1,5 @@
+{
+  "_comment": "Anchor stars used by the artwork that are fainter than stars.6.json (from d3-celestial stars.8.json). RA/Dec in degrees, J2000.",
+  "91589": { "ra": 280.1829, "dec": -47.0272 },
+  "102805": { "ra": 312.4074, "dec": 12.5451 }
+}

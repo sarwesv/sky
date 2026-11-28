@@ -5,6 +5,8 @@
  *                             sorted brightest first (so index order == draw priority).
  *   public/data/catalog.json  Star names/designations keyed by index into stars.bin,
  *                             plus constellation names, label positions and stick figures.
+ *   public/data/art.json      Constellation illustrations: image file + 3 anchor stars
+ *                             (pixel position ↔ RA/Dec) used to place each image on the sky.
  *
  * Run with: npm run build:catalog
  */
@@ -81,11 +83,39 @@ const constellations = consts.map((c) => ({
   ),
 }));
 
+// ---- Constellation artwork (Stellarium western sky culture, illustrations by Johan Meuris)
+const stel = JSON.parse(readFileSync(join(root, 'data/source/stellarium-western/index.json'), 'utf8')) as {
+  constellations: { iau: string; image?: { file: string; size: [number, number]; anchors: { hip: number; pos: [number, number] }[] } }[];
+};
+const extra: Record<string, { ra: number; dec: number }> = JSON.parse(
+  readFileSync(join(root, 'data/source/stellarium-western/extra-anchor-stars.json'), 'utf8'),
+);
+const hipPos = new Map<number, [number, number]>();
+for (const s of stars) hipPos.set(s.id, [raDeg(s.geometry.coordinates[0]), s.geometry.coordinates[1]]);
+for (const [hip, p] of Object.entries(extra)) if (hip !== '_comment') hipPos.set(Number(hip), [p.ra, p.dec]);
+
+const art = stel.constellations
+  .filter((c) => c.image)
+  .map((c) => {
+    const img = c.image!;
+    return {
+      id: c.iau,
+      file: img.file.replace(/^illustrations\//, ''),
+      size: img.size,
+      anchors: img.anchors.map((a) => {
+        const p = hipPos.get(a.hip);
+        if (!p) throw new Error(`Artwork anchor HIP ${a.hip} (${c.iau}) not found`);
+        return { x: a.pos[0], y: a.pos[1], ra: round(p[0], 4), dec: round(p[1], 4) };
+      }),
+    };
+  });
+
 const out = join(root, 'public/data');
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'stars.bin'), Buffer.from(buf.buffer));
 writeFileSync(join(out, 'catalog.json'), JSON.stringify({ count: stars.length, stars: starMeta, constellations }));
+writeFileSync(join(out, 'art.json'), JSON.stringify(art));
 
 console.log(
-  `stars: ${stars.length} (${(buf.byteLength / 1024).toFixed(0)} KB), named/designated: ${Object.keys(starMeta).length}, constellations: ${constellations.length}`,
+  `stars: ${stars.length} (${(buf.byteLength / 1024).toFixed(0)} KB), named/designated: ${Object.keys(starMeta).length}, constellations: ${constellations.length}, artwork: ${art.length}`,
 );

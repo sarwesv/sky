@@ -5,7 +5,9 @@ An offline-first AR star map for phones. Hold your phone up to the sky and see s
 - **Motion-sensor aiming.** Uses the phone's fused gyroscope, accelerometer and compass, corrected to true north with the World Magnetic Model.
 - **Camera passthrough.** Turn on the camera and the sky overlay sits on top of the live view.
 - **Works with no signal.** After the first visit, everything is cached on the device, and all positions are computed locally from the clock and GPS.
-- Tap anything to identify it. You also get search with an arrow that guides you to the target, a time-travel slider, red night mode, and one-tap compass alignment.
+- **Constellation figures.** Illustrations (a bear for Ursa Major, a hunter for Orion and so on) are drawn on the sky and aligned to the real stars. The selected constellation's figure and lines are highlighted.
+- **Shows what you can't see.** If an object is below the horizon, washed out by daylight or too faint, the app turns the view to it on screen and makes the ground see-through, instead of pointing you somewhere you won't see it. For visible objects, an arrow guides you there physically. Tap the arrow, or "Show on screen", to jump there anyway.
+- Tap anything to identify it. There's also search, a time-travel slider, red night mode and one-tap compass alignment.
 
 See [PLAN.md](PLAN.md) for the design.
 
@@ -45,4 +47,4 @@ tests/          vitest
 
 ## Credits
 
-Star, name and constellation data from d3-celestial by Olaf Frohn, derived from the Hipparcos and Yale Bright Star catalogs. Planetary positions by [Astronomy Engine](https://github.com/cosinekitty/astronomy) (MIT). Magnetic declination from the NOAA World Magnetic Model via [geomagnetism](https://github.com/naturalatlas/geomagnetism).
+Constellation illustrations by Johan Meuris (Free Art License), with placement data from Stellarium's western sky culture (CC BY-SA 4.0); see `data/source/stellarium-western/LICENSE.md`. Star, name and constellation data from d3-celestial by Olaf Frohn, derived from the Hipparcos and Yale Bright Star catalogs. Planetary positions by [Astronomy Engine](https://github.com/cosinekitty/astronomy) (MIT). Magnetic declination from the NOAA World Magnetic Model via [geomagnetism](https://github.com/naturalatlas/geomagnetism).

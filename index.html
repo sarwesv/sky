@@ -41,6 +41,11 @@
         </div>
       </div>
 
+      <div id="virtual-banner" class="banner" hidden>
+        <p id="virtual-text"></p>
+        <div class="row"><button id="virtual-exit" class="btn primary" type="button">Back to live sky</button></div>
+      </div>
+
       <section id="card" class="sheet" hidden aria-live="polite">
         <button id="card-close" class="icon-btn close" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
@@ -49,6 +54,7 @@
         <p id="card-sub" class="muted"></p>
         <dl id="card-facts"></dl>
         <div class="row">
+          <button id="card-show" class="btn primary" type="button">Show on screen</button>
           <button id="card-align" class="btn ghost" type="button" hidden>Align compass to this</button>
         </div>
       </section>
@@ -110,6 +116,9 @@
         <label class="slider">Faintest stars (magnitude) <span id="mag-val"></span>
           <input id="mag" type="range" min="2" max="6.5" step="0.1" />
         </label>
+        <label class="slider">Constellation figure brightness <span id="art-opacity-val"></span>
+          <input id="art-opacity" type="range" min="0.1" max="0.8" step="0.02" />
+        </label>
         <label class="check"><input id="opt-labels" type="checkbox" /> Star names</label>
 
         <h3>Offline</h3>
@@ -117,7 +126,7 @@
         <p class="muted small">Add Sky to your home screen so it stays available with no signal.</p>
 
         <h3>About</h3>
-        <p class="muted small">Star, name and constellation data from <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> by Olaf Frohn (BSD-3-Clause), derived from the Hipparcos and Yale Bright Star catalogs. Planet positions by <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">Astronomy Engine</a> (MIT). Magnetic declination from the NOAA World Magnetic Model.</p>
+        <p class="muted small">Constellation illustrations by Johan Meuris from <a href="https://github.com/Stellarium/stellarium-skycultures" target="_blank" rel="noopener">Stellarium</a> (Free Art License; placement data CC BY-SA 4.0). Star, name and constellation data from <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> by Olaf Frohn (BSD-3-Clause), derived from the Hipparcos and Yale Bright Star catalogs. Planet positions by <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">Astronomy Engine</a> (MIT). Magnetic declination from the NOAA World Magnetic Model.</p>
       </section>
 
       <nav id="toolbar">
@@ -132,6 +141,10 @@
         <button id="btn-lines" class="tool" type="button" aria-pressed="true">
           <svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="1.6" /><circle cx="10" cy="8" r="1.6" /><circle cx="17" cy="11" r="1.6" /><circle cx="19" cy="4" r="1.6" /><path d="M5 17l5-9 7 3 2-7" /></svg>
           <span>Lines</span>
+        </button>
+        <button id="btn-art" class="tool" type="button" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path d="M5 15c0-4 3-7 7-7 3 0 4-2 6-2 1 0 2 1 2 2s-1 3-3 3c-1 0-1 1-1 2v5" /><path d="M7 15v4M11 15v4M16 15v4" /><circle cx="18" cy="8" r=".6" /></svg>
+          <span>Figures</span>
         </button>
         <button id="btn-time" class="tool" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></svg>

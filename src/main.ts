@@ -1,5 +1,6 @@
 import './style.css';
-import { Quaternion, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import type { ArtEntry } from './render/art';
 import { loadCatalog, starDisplayName, designation, type Catalog } from './catalog';
 import { type Mat3, type Vec3, altAzToEnu, applyMat3, compassPoint, eqjToEnu, enuToAltAz, radecToVec } from './astro/sky';
 import { type BodyId, type BodyState, computeBodies, moonPhaseName, riseSet } from './astro/bodies';
@@ -25,6 +26,9 @@ interface Settings {
   cameraFov: number;
   starScale: number;
   magLimit: number;
+  /** Constellation figures (illustrations). */
+  art: boolean;
+  artOpacity: number;
 }
 const settings: Settings = {
   lines: true,
@@ -33,6 +37,8 @@ const settings: Settings = {
   cameraFov: 64,
   starScale: 1,
   magLimit: 6,
+  art: true,
+  artOpacity: 0.32,
   ...store.get<Partial<Settings>>('sky.settings'),
 };
 const saveSettings = () => store.set('sky.settings', settings);
@@ -56,9 +62,18 @@ const state = {
   lastReading: null as AttitudeReading | null,
   lastReadingAt: 0,
   offlineReady: false,
+  /**
+   * "Show on screen" view: the app turns the view to the object for you instead of
+   * pointing you to it. Used for objects that aren't visible right now (below the horizon,
+   * in daylight, too faint), with the ground made see-through.
+   */
+  virtual: false,
+  /** Camera fly animation (start attitude, start time, duration ms). */
+  fly: null as { from: Quaternion; t0: number; dur: number } | null,
 };
 
 let catalog: Catalog;
+let artEntries: ArtEntry[] = [];
 let scene: SkyScene;
 let labels: LabelLayer;
 const orientation = new OrientationSource();
@@ -82,12 +97,15 @@ async function boot() {
   const canvas = $<HTMLCanvasElement>('sky');
   try {
     catalog = await loadCatalog(import.meta.env.BASE_URL);
+    artEntries = await fetch(`${import.meta.env.BASE_URL}data/art.json`)
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []);
   } catch (e) {
     $('start').textContent = 'Could not load star data';
     console.error(e);
     return;
   }
-  scene = new SkyScene(canvas, catalog);
+  scene = new SkyScene(canvas, catalog, artEntries, import.meta.env.BASE_URL);
   scene.starScale = settings.starScale;
   labels = new LabelLayer($('labels'));
 
@@ -175,7 +193,11 @@ function setMode(mode: 'drag' | 'sensor') {
     state.view = { alt: Math.max(-89, Math.min(89, alt)), az };
     orientation.stop();
   }
-  if (mode === 'sensor') smoother.reset();
+  if (mode === 'sensor') {
+    smoother.reset();
+    if (state.virtual) exitVirtual(false);
+    state.fly = { from: scene.camera.quaternion.clone(), t0: performance.now(), dur: 700 };
+  }
   state.mode = mode;
   $('btn-motion').setAttribute('aria-pressed', String(mode === 'sensor'));
   updateStatus();
@@ -238,6 +260,10 @@ function setLocation(loc: Location) {
 
 // ---------------------------------------------------------------- frame loop
 
+/** Helper camera used to turn an alt/az view direction into an attitude. */
+const aim = new PerspectiveCamera();
+aim.up.set(0, 0, 1);
+
 let lastT = performance.now();
 let lastCardUpdate = 0;
 
@@ -263,20 +289,33 @@ function frame(t: number) {
   const cssH = window.innerHeight;
   const cam = scene.camera;
 
+  // Where the camera should point: the phone's attitude (live), or a chosen view direction.
+  let target: Quaternion | null = null;
   if (state.mode === 'sensor') {
-    const target = sensorAttitude();
-    if (target) cam.quaternion.copy(smoother.update(target, dt));
-  } else {
-    const d = altAzToEnu(state.view.alt, state.view.az);
-    cam.position.set(0, 0, 0);
-    cam.up.set(0, 0, 1);
-    cam.lookAt(d[0], d[1], d[2]);
+    const s = sensorAttitude();
+    if (s) smoother.update(s, dt);
+    if (!state.virtual) target = smoother.current;
   }
+  if (!target) {
+    const d = altAzToEnu(state.view.alt, state.view.az);
+    aim.lookAt(d[0], d[1], d[2]);
+    target = aim.quaternion;
+  }
+  if (state.fly) {
+    const k = Math.min((performance.now() - state.fly.t0) / state.fly.dur, 1);
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
+    cam.quaternion.slerpQuaternions(state.fly.from, target, e);
+    if (k >= 1) state.fly = null;
+  } else cam.quaternion.copy(target);
 
-  scene.setFov(state.ar ? camera.screenVerticalFov(settings.cameraFov, cssW, cssH) : state.zoomFov);
+  const showCamera = state.ar && !state.virtual;
+  scene.setFov(showCamera ? camera.screenVerticalFov(settings.cameraFov, cssW, cssH) : state.zoomFov);
   const sun = bodies.find((b) => b.id === 'Sun');
   const sunAlt = sun ? enuToAltAz(applyMat3(eqToEnu, sun.dir)).alt : -90;
-  scene.setOptions({ lines: settings.lines, ar: state.ar }, sunAlt, settings.magLimit);
+  scene.setOptions({ lines: settings.lines, ar: showCamera, seeThroughGround: state.virtual }, sunAlt, settings.magLimit);
+  const selCon = state.selected?.kind === 'con' ? state.selected.id : null;
+  scene.setHighlight(selCon);
+  scene.art.update(dt, settings.art ? settings.artOpacity : 0, selCon, 0.6);
   cam.updateMatrixWorld();
   scene.render();
 
@@ -361,6 +400,103 @@ function selectionName(sel: Selection): string {
 function select(sel: Selection | null) {
   state.selected = sel;
   updateCard(true);
+}
+
+/** ENU direction of the current selection. */
+function selectionEnu(sel: Selection): Vec3 {
+  return applyMat3(eqToEnu, selectionEq(sel));
+}
+
+function sunAltitude(): number {
+  const sun = bodies.find((b) => b.id === 'Sun');
+  return sun ? enuToAltAz(applyMat3(eqToEnu, sun.dir)).alt : -90;
+}
+
+/** Whether the selection can be seen in the real sky right now, and if not, why. */
+function visibility(sel: Selection): { visible: boolean; reason: string } {
+  const { alt } = enuToAltAz(selectionEnu(sel));
+  if (alt < 0) return { visible: false, reason: 'below the horizon' };
+  const sunAlt = sunAltitude();
+  if (sel.kind === 'body') {
+    if (sel.id === 'Sun' || sel.id === 'Moon') return { visible: true, reason: '' };
+    if (sunAlt > -6 && !(sel.id === 'Venus' && sunAlt < 5)) return { visible: false, reason: 'the sky is too bright' };
+    return { visible: true, reason: '' };
+  }
+  if (sunAlt > -6) return { visible: false, reason: 'the sky is too bright' };
+  if (sel.kind === 'star') {
+    const mag = catalog.data[sel.index * 4 + 2];
+    // Twilight and light pollution: faint stars need a properly dark sky.
+    const limit = sunAlt > -12 ? 2.5 : sunAlt > -18 ? 4 : 6;
+    if (mag > limit) return { visible: false, reason: 'too faint to see in this light' };
+  }
+  return { visible: true, reason: '' };
+}
+
+/** True when the view is already centred on the selection. */
+function isCentered(sel: Selection): boolean {
+  const f = new Vector3(0, 0, -1).applyQuaternion(scene.camera.quaternion);
+  const v = selectionEnu(sel);
+  return f.x * v[0] + f.y * v[1] + f.z * v[2] > Math.cos(3 * DEG);
+}
+
+/**
+ * Turns the view to the object for you (rather than pointing you to it) and lets you see
+ * through the ground. Used for objects you can't see right now.
+ */
+function showOnScreen(sel: Selection) {
+  const { alt, az } = enuToAltAz(selectionEnu(sel));
+  state.fly = { from: scene.camera.quaternion.clone(), t0: performance.now(), dur: 900 };
+  state.view = { alt: Math.max(-89, Math.min(89, alt)), az };
+  if (sel.kind === 'con') state.zoomFov = 80;
+  else if (sel.kind === 'body' && sel.id === 'Moon') state.zoomFov = 20;
+  else state.zoomFov = Math.min(state.zoomFov, 60);
+  // In drag mode a visible object just needs the view turned to it. Otherwise detach from
+  // the sensors (and the camera feed) and make the ground see-through.
+  if (state.mode === 'drag' && visibility(sel).visible) {
+    if (state.virtual) exitVirtual(false);
+    updateCard();
+    return;
+  }
+  state.virtual = true;
+  if (state.ar) show($('cam'), false);
+  updateVirtualBanner();
+  updateCard();
+}
+
+function exitVirtual(animate = true) {
+  if (!state.virtual) return;
+  state.virtual = false;
+  if (animate) state.fly = { from: scene.camera.quaternion.clone(), t0: performance.now(), dur: 700 };
+  if (state.ar && camera.active) show($('cam'), true);
+  show($('virtual-banner'), false);
+  updateCard();
+}
+
+function updateVirtualBanner() {
+  const sel = state.selected;
+  const banner = $('virtual-banner');
+  show(banner, state.virtual);
+  if (!state.virtual) return;
+  const vis = sel ? visibility(sel) : { visible: true, reason: '' };
+  $('virtual-text').textContent = sel
+    ? vis.visible
+      ? `Showing ${selectionName(sel)} on screen.`
+      : `${selectionName(sel)} isn't visible right now (${vis.reason}), so it's shown on screen.`
+    : 'Exploring on screen.';
+  $('virtual-exit').textContent = state.mode === 'sensor' ? 'Back to live sky' : 'Done';
+}
+
+/**
+ * After choosing an object: if you could see it in the real sky and the phone is tracking,
+ * point you to it with the arrow; otherwise show it on screen.
+ */
+function guideOrShow(sel: Selection) {
+  if (state.mode === 'sensor' && visibility(sel).visible) {
+    if (state.virtual) exitVirtual();
+    toast('Follow the arrow to find it in the sky');
+    return;
+  }
+  showOnScreen(sel);
 }
 
 function drawSelection(w: number, h: number) {
@@ -478,6 +614,8 @@ function updateCard(force = true) {
     const c = catalog.constellationById.get(sel.id)!;
     sub = `Constellation · ${c.gen}`;
   }
+  const vis = visibility(sel);
+  facts.unshift(['Visible now', vis.visible ? 'Yes' : `No, ${vis.reason}`]);
   facts.push(['Altitude', `${alt.toFixed(1)}°${alt < 0 ? ' (below horizon)' : ''}`]);
   facts.push(['Azimuth', `${az.toFixed(1)}° ${compassPoint(az)}`]);
 
@@ -507,7 +645,8 @@ function updateCard(force = true) {
       return [dt, dd];
     }),
   );
-  show($('card-align'), state.mode === 'sensor' && sel.kind !== 'con');
+  show($('card-align'), state.mode === 'sensor' && !state.virtual && sel.kind !== 'con');
+  show($('card-show'), !(state.virtual && isCentered(sel)));
   cardKey = key;
 }
 
@@ -515,6 +654,7 @@ function updateCard(force = true) {
 
 function startAlign() {
   if (!state.selected) return;
+  exitVirtual(false);
   state.aligning = true;
   $('align-name').textContent = selectionName(state.selected);
   show($('align-banner'), true);
@@ -580,6 +720,9 @@ function applySettingsToUi() {
   document.documentElement.classList.toggle('night', settings.night);
   $('btn-night').setAttribute('aria-pressed', String(settings.night));
   $('btn-lines').setAttribute('aria-pressed', String(settings.lines));
+  $('btn-art').setAttribute('aria-pressed', String(settings.art));
+  $<HTMLInputElement>('art-opacity').value = String(settings.artOpacity);
+  $('art-opacity-val').textContent = `${Math.round(settings.artOpacity * 100)}%`;
   $<HTMLInputElement>('fov').value = String(settings.cameraFov);
   $('fov-val').textContent = `${settings.cameraFov.toFixed(1)}°`;
   $<HTMLInputElement>('bright').value = String(settings.starScale);
@@ -661,11 +804,7 @@ function runSearch(q: string) {
       li.addEventListener('click', () => {
         show($('search'), false);
         select(item.sel);
-        if (state.mode === 'drag') {
-          const v = applyMat3(eqToEnu, selectionEq(item.sel));
-          const { alt: a, az } = enuToAltAz(v);
-          state.view = { alt: Math.max(-89, Math.min(89, a)), az };
-        }
+        guideOrShow(item.sel);
       });
       return li;
     }),
@@ -673,6 +812,14 @@ function runSearch(q: string) {
 }
 
 // ---------------------------------------------------------------- input
+
+function slider(id: string, apply: (v: number) => void) {
+  $(id).addEventListener('input', (e) => {
+    apply(Number((e.target as HTMLInputElement).value));
+    saveSettings();
+    applySettingsToUi();
+  });
+}
 
 function bindUi() {
   // Onboarding
@@ -724,6 +871,15 @@ function bindUi() {
   // Card
   $('card-close').addEventListener('click', () => select(null));
   $('card-align').addEventListener('click', startAlign);
+  $('card-show').addEventListener('click', () => state.selected && showOnScreen(state.selected));
+  $('arrow').addEventListener('click', () => state.selected && showOnScreen(state.selected));
+  $('virtual-exit').addEventListener('click', () => exitVirtual());
+  $('btn-art').addEventListener('click', () => {
+    settings.art = !settings.art;
+    saveSettings();
+    applySettingsToUi();
+  });
+  slider('art-opacity', (v) => (settings.artOpacity = v));
   $('align-lock').addEventListener('click', () => finishAlign(true));
   $('align-cancel').addEventListener('click', () => finishAlign(false));
 
@@ -761,12 +917,6 @@ function bindUi() {
     updateCompassInfo();
     toast('Compass alignment reset');
   });
-  const slider = (id: string, apply: (v: number) => void) =>
-    $(id).addEventListener('input', (e) => {
-      apply(Number((e.target as HTMLInputElement).value));
-      saveSettings();
-      applySettingsToUi();
-    });
   slider('fov', (v) => (settings.cameraFov = v));
   slider('bright', (v) => (settings.starScale = v));
   slider('mag', (v) => (settings.magLimit = v));
@@ -811,7 +961,8 @@ function bindPointer(el: HTMLElement) {
       return;
     }
     if (down && Math.hypot(cur.x - down.x, cur.y - down.y) > 8) down.moved = true;
-    if (state.mode === 'drag' && down?.moved) {
+    if ((state.mode === 'drag' || state.virtual) && down?.moved) {
+      state.fly = null;
       const k = scene.camera.fov / window.innerHeight;
       state.view.az = (state.view.az - (cur.x - prev.x) * k + 360) % 360;
       state.view.alt = Math.max(-89, Math.min(89, state.view.alt + (cur.y - prev.y) * k));
@@ -840,7 +991,7 @@ function bindPointer(el: HTMLElement) {
 }
 
 function zoomBy(factor: number) {
-  if (state.ar) return; // AR view must match the real camera
+  if (state.ar && !state.virtual) return; // AR view must match the real camera
   state.zoomFov = Math.max(8, Math.min(110, state.zoomFov * factor));
 }
 

@@ -29,6 +29,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { Catalog } from '../catalog';
+import { ConstellationArt, type ArtEntry } from './art';
 import { type BodyState, BODY_COLORS, BODY_IDS } from '../astro/bodies';
 import { type Mat3, type Vec3, radecToVec } from '../astro/sky';
 import { starColor } from '../astro/color';
@@ -124,6 +125,8 @@ const moonFragment = /* glsl */ `
 export interface SceneOptions {
   lines: boolean;
   ar: boolean;
+  /** "Show on screen" view: ground made see-through so objects below the horizon are visible. */
+  seeThroughGround: boolean;
 }
 
 export class SkyScene {
@@ -136,6 +139,9 @@ export class SkyScene {
   private bodyMat = pointMaterial();
   private bodyGeom = new BufferGeometry();
   private lines: LineSegments;
+  private highlightLines: LineSegments | null = null;
+  private highlightId: string | null = null;
+  readonly art: ConstellationArt;
   private moon: Mesh;
   private moonMat: ShaderMaterial;
   private groundMat: ShaderMaterial;
@@ -146,11 +152,18 @@ export class SkyScene {
   /** User multiplier on star sizes. */
   starScale = 1;
 
-  constructor(canvas: HTMLCanvasElement, catalog: Catalog) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    private catalog: Catalog,
+    artEntries: ArtEntry[],
+    baseUrl: string,
+  ) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true });
     this.camera = new PerspectiveCamera(60, 1, 0.1, 3000);
     this.skyGroup.matrixAutoUpdate = false;
     this.scene.add(this.skyGroup);
+    this.art = new ConstellationArt(artEntries, baseUrl);
+    this.skyGroup.add(this.art.group);
 
     // Stars
     const n = catalog.count;
@@ -302,7 +315,7 @@ export class SkyScene {
     const moonBoost = Math.min(Math.max(this.camera.fov / 25, 1), 2.2);
     this.moon.scale.setScalar(Math.tan(this.moonRadiusDeg * moonBoost * DEG) * R_MOON);
     this.moon.updateMatrix();
-    this.groundMat.uniforms.uOpacity.value = o.ar ? 0.28 : 0.9;
+    this.groundMat.uniforms.uOpacity.value = o.seeThroughGround ? 0.18 : o.ar ? 0.28 : 0.9;
     // Twilight: fade from night to a deep blue day sky (only when not showing the camera).
     const day = Math.min(Math.max((sunAlt + 12) / 14, 0), 1);
     const limit = o.ar ? magLimit : magLimit - day * (magLimit - 2.5);
@@ -320,6 +333,35 @@ export class SkyScene {
       this.bg.setRGB(0.012, 0.016, 0.04, SRGBColorSpace).lerp(new Color().setRGB(0.12, 0.25, 0.45, SRGBColorSpace), day);
       this.renderer.setClearColor(this.bg, 1);
     }
+  }
+
+  /** Brightens one constellation's stick figure (the selected one). */
+  setHighlight(id: string | null) {
+    if (id === this.highlightId) return;
+    this.highlightId = id;
+    if (this.highlightLines) {
+      this.skyGroup.remove(this.highlightLines);
+      this.highlightLines.geometry.dispose();
+      this.highlightLines = null;
+    }
+    const c = id ? this.catalog.constellationById.get(id) : undefined;
+    if (!c) return;
+    const seg: number[] = [];
+    for (const pl of c.lines)
+      for (let k = 0; k + 3 < pl.length; k += 2) {
+        const a = radecToVec(pl[k] * DEG, pl[k + 1] * DEG);
+        const b = radecToVec(pl[k + 2] * DEG, pl[k + 3] * DEG);
+        seg.push(...a.map((x) => x * R_LINES), ...b.map((x) => x * R_LINES));
+      }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(seg), 3));
+    this.highlightLines = new LineSegments(
+      g,
+      new LineBasicMaterial({ color: 0xa8c8ff, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }),
+    );
+    this.highlightLines.frustumCulled = false;
+    this.highlightLines.renderOrder = 1;
+    this.skyGroup.add(this.highlightLines);
   }
 
   render() {

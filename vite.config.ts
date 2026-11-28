@@ -30,7 +30,7 @@ export default defineConfig(({ command, isPreview }) => ({
       },
       workbox: {
         // Precache everything the app needs so it runs with no network at all.
-        globPatterns: ['**/*.{js,css,html,svg,png,json,bin,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,json,bin,webmanifest}'],
         navigateFallback: 'index.html',
       },
     }),
