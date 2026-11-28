@@ -195,6 +195,18 @@ sky/
 - **Hosting:** GitHub Pages
 - **Offline:** required
 
-## 10. Open questions
+- **Data:** star, name and constellation data from d3-celestial (BSD-3), which avoids the CC BY-SA question. Credits are in Settings → About.
+
+## 10. Status
+- [x] M0 Scaffold: Vite + TS + three.js, HTTPS dev server, CI + GitHub Pages deploy workflow
+- [x] M1 Astro core: unit-tested against astronomy-engine (< 0.01°) and Polaris ≈ latitude
+- [x] M2 Static sky: catalog pipeline (5,044 stars to mag 6, 89 constellations, ~100 KB gzipped), drag and pinch controls
+- [x] M3 Sensors: AbsoluteOrientationSensor / deviceorientationabsolute / iOS compass, screen rotation, adaptive smoothing, declination
+- [x] M4 AR passthrough: rear camera, cover-crop-aware FOV matching, FOV calibration slider, star-alignment yaw calibration
+- [x] M5 Content: Sun, phase-lit Moon, planets, constellation lines and names, tap-to-identify with rise/set times
+- [x] M6 Polish: night mode, onboarding, offline PWA (precaches app and data), wake lock
+- [x] M7 Search with guidance arrow, time-travel slider
+- [ ] Field test on real iOS and Android devices under a clear sky (the remaining risk: compass accuracy, camera FOV defaults)
+
+## 11. Open questions
 1. Which devices must work on day one (iOS version range, Android floor)?
-2. Licensing: is CC BY-SA attribution for the catalog data acceptable? (An "About / Credits" screen would cover it.)

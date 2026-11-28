@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Point your phone at the sky to see stars, constellations and planets. Works offline." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Sky</title>
+  </head>
+  <body>
+    <div id="app">
+      <video id="cam" playsinline muted autoplay hidden></video>
+      <canvas id="sky"></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <div id="marker" hidden></div>
+      <div id="arrow" hidden><svg viewBox="0 0 24 24"><path d="M4 12h13m-5-6 6 6-6 6" /></svg></div>
+      <div id="crosshair" hidden></div>
+
+      <header id="topbar">
+        <button id="status" class="chip" type="button" aria-label="Location and compass status"></button>
+        <div class="spacer"></div>
+        <button id="btn-search" class="icon-btn" type="button" aria-label="Search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+        </button>
+        <button id="btn-settings" class="icon-btn" type="button" aria-label="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4 5.3 5.3" /></svg>
+        </button>
+      </header>
+
+      <div id="align-banner" class="banner" hidden>
+        <p>Point the crosshair at the real <b id="align-name"></b>, then tap <b>Lock</b>.</p>
+        <div class="row">
+          <button id="align-cancel" class="btn ghost" type="button">Cancel</button>
+          <button id="align-lock" class="btn primary" type="button">Lock</button>
+        </div>
+      </div>
+
+      <section id="card" class="sheet" hidden aria-live="polite">
+        <button id="card-close" class="icon-btn close" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <h2 id="card-title"></h2>
+        <p id="card-sub" class="muted"></p>
+        <dl id="card-facts"></dl>
+        <div class="row">
+          <button id="card-align" class="btn ghost" type="button" hidden>Align compass to this</button>
+        </div>
+      </section>
+
+      <section id="timebar" class="sheet" hidden>
+        <div class="row between">
+          <button id="time-minus-day" class="btn ghost small" type="button">−1 day</button>
+          <strong id="time-label"></strong>
+          <button id="time-plus-day" class="btn ghost small" type="button">+1 day</button>
+        </div>
+        <input id="time-slider" type="range" min="-720" max="720" step="5" value="0" aria-label="Time offset" />
+        <div class="row between">
+          <span class="muted small">−12 h</span>
+          <button id="time-now" class="btn primary small" type="button">Now</button>
+          <span class="muted small">+12 h</span>
+        </div>
+      </section>
+
+      <section id="search" class="panel" hidden>
+        <div class="row">
+          <input id="search-input" type="search" placeholder="Search stars, planets, constellations" autocomplete="off" enterkeyhint="search" />
+          <button id="search-close" class="btn ghost" type="button">Close</button>
+        </div>
+        <ul id="search-results"></ul>
+      </section>
+
+      <section id="settings" class="panel" hidden>
+        <div class="row between">
+          <h2>Settings</h2>
+          <button id="settings-close" class="btn ghost" type="button">Done</button>
+        </div>
+
+        <h3>Location</h3>
+        <p id="loc-current" class="muted"></p>
+        <div class="row">
+          <button id="loc-gps" class="btn ghost" type="button">Use GPS</button>
+        </div>
+        <div class="row">
+          <label>Lat <input id="loc-lat" type="number" step="0.01" min="-90" max="90" inputmode="decimal" /></label>
+          <label>Lon <input id="loc-lon" type="number" step="0.01" min="-180" max="180" inputmode="decimal" /></label>
+          <button id="loc-save" class="btn ghost" type="button">Set</button>
+        </div>
+
+        <h3>Compass</h3>
+        <p id="compass-info" class="muted"></p>
+        <p class="muted small">If labels are off sideways, tap a bright star, choose “Align compass to this”, then point at the real star. Wave the phone in a figure-8 to recalibrate the magnetometer.</p>
+        <div class="row"><button id="calib-reset" class="btn ghost" type="button">Reset alignment</button></div>
+
+        <h3>Camera (AR)</h3>
+        <label class="slider">Camera field of view <span id="fov-val"></span>
+          <input id="fov" type="range" min="40" max="95" step="0.5" />
+        </label>
+        <p class="muted small">Adjust until star spacing matches the camera view.</p>
+
+        <h3>Display</h3>
+        <label class="slider">Star brightness <span id="bright-val"></span>
+          <input id="bright" type="range" min="0.6" max="1.8" step="0.05" />
+        </label>
+        <label class="slider">Faintest stars (magnitude) <span id="mag-val"></span>
+          <input id="mag" type="range" min="2" max="6.5" step="0.1" />
+        </label>
+        <label class="check"><input id="opt-labels" type="checkbox" /> Star names</label>
+
+        <h3>Offline</h3>
+        <p id="offline-status" class="muted"></p>
+        <p class="muted small">Add Sky to your home screen so it stays available with no signal.</p>
+
+        <h3>About</h3>
+        <p class="muted small">Star, name and constellation data from <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> by Olaf Frohn (BSD-3-Clause), derived from the Hipparcos and Yale Bright Star catalogs. Planet positions by <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">Astronomy Engine</a> (MIT). Magnetic declination from the NOAA World Magnetic Model.</p>
+      </section>
+
+      <nav id="toolbar">
+        <button id="btn-motion" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
+          <span>Motion</span>
+        </button>
+        <button id="btn-ar" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          <span>Camera</span>
+        </button>
+        <button id="btn-lines" class="tool" type="button" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="1.6" /><circle cx="10" cy="8" r="1.6" /><circle cx="17" cy="11" r="1.6" /><circle cx="19" cy="4" r="1.6" /><path d="M5 17l5-9 7 3 2-7" /></svg>
+          <span>Lines</span>
+        </button>
+        <button id="btn-time" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></svg>
+          <span>Time</span>
+        </button>
+        <button id="btn-night" class="tool" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" /></svg>
+          <span>Night</span>
+        </button>
+      </nav>
+
+      <div id="onboarding" class="overlay">
+        <div class="onboard-card">
+          <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 6l5.5 16.5L54 28l-16.5 5.5L32 50l-5.5-16.5L10 28l16.5-5.5z" /><circle cx="50" cy="48" r="2.5" /><circle cx="14" cy="50" r="1.6" /><circle cx="52" cy="12" r="1.6" /></svg>
+          <h1>Sky</h1>
+          <p>Hold your phone up to the sky to see stars, constellations and planets where they really are.</p>
+          <button id="start" class="btn primary big" type="button" disabled>Loading…</button>
+          <button id="start-explore" class="btn ghost" type="button" hidden>Explore without sensors</button>
+          <p class="muted small">Uses motion sensors, location and (optionally) the camera. Everything stays on your device and works offline.</p>
+        </div>
+      </div>
+
+      <div id="toast" role="status" hidden></div>
+      <div id="night-filter" aria-hidden="true"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
