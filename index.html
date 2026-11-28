@@ -170,6 +170,37 @@
       <div id="toast" role="status" hidden></div>
       <div id="night-filter" aria-hidden="true"></div>
     </div>
+    <script>
+      // Plain (non-module) script so it runs even if the app bundle fails to parse on an
+      // older browser. Shows the error instead of leaving "Loading…" on screen forever.
+      (function () {
+        var shown = false;
+        function report(msg) {
+          if (shown || window.__skyStarted) return;
+          shown = true;
+          var btn = document.getElementById('start');
+          if (btn) btn.textContent = 'Could not start';
+          var card = document.querySelector('.onboard-card');
+          if (card) {
+            var p = document.createElement('p');
+            p.className = 'muted small';
+            p.style.color = '#ffb4a8';
+            p.textContent = 'Error: ' + msg + ' (' + navigator.userAgent + ')';
+            card.appendChild(p);
+          }
+        }
+        window.__skyReport = report;
+        window.addEventListener('error', function (e) {
+          report((e.message || 'script error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          report(String((e.reason && (e.reason.message || e.reason)) || 'unknown'));
+        });
+        setTimeout(function () {
+          if (!window.__skyStarted) report('the app did not start within 15 s');
+        }, 15000);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -103,6 +103,7 @@ async function boot() {
   } catch (e) {
     $('start').textContent = 'Could not load star data';
     console.error(e);
+    (window as unknown as { __skyReport?: (m: string) => void }).__skyReport?.(`star data: ${(e as Error)?.message ?? e}`);
     return;
   }
   scene = new SkyScene(canvas, catalog, artEntries, import.meta.env.BASE_URL);
@@ -140,6 +141,7 @@ async function boot() {
   });
 
   const start = $<HTMLButtonElement>('start');
+  (window as unknown as { __skyStarted: boolean }).__skyStarted = true;
   start.disabled = false;
   start.textContent = 'Start';
   show($('start-explore'), true);
@@ -1011,4 +1013,7 @@ async function requestWakeLock() {
 // Keep the status chip fresh (compass state can change after start).
 setInterval(() => scene && updateStatus(), 2000);
 
-void boot();
+boot().catch((e) => {
+  console.error(e);
+  (window as unknown as { __skyReport?: (m: string) => void }).__skyReport?.(String((e as Error)?.stack || e));
+});

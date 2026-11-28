@@ -35,7 +35,13 @@ export default defineConfig(({ command, isPreview }) => ({
       },
     }),
   ],
-  build: { chunkSizeWarningLimit: 900 },
+  build: {
+    // Compile down for older iPhones: Vite's default target assumes iOS 16.4+, and newer
+    // syntax (e.g. class static blocks used by three.js) is a parse error on older WebKit,
+    // which stops the whole app from starting.
+    target: ['es2020', 'safari14', 'ios14', 'chrome87', 'edge88', 'firefox78'],
+    chunkSizeWarningLimit: 900,
+  },
   test: {
     include: ['tests/**/*.test.ts'],
   },
