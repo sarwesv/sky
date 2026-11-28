@@ -20,11 +20,14 @@
  *     Elsewhere, `event.absolute` says whether alpha is north-referenced.
  */
 import { Euler, Quaternion, Vector3 } from 'three';
+import { CompassYawFilter } from './compass';
 
 export interface AttitudeReading {
   quaternion: Quaternion;
   /** True when the heading is north-referenced (compass available). */
   absolute: boolean;
+  /** iOS: compass not yet locked (hold the phone flatter for a moment). */
+  calibrating?: boolean;
   source: 'sensor-api' | 'deviceorientationabsolute' | 'deviceorientation' | 'ios-compass';
 }
 
@@ -81,16 +84,11 @@ interface SensorLike {
   addEventListener(t: string, f: (e: Event) => void): void;
 }
 
-/** Wraps an angle difference to (−π, π]. */
-function wrap(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
-
 export class OrientationSource {
   private listener: Listener | null = null;
   private stopFns: (() => void)[] = [];
-  /** iOS: yaw correction from relative alpha to compass heading (radians), smoothed. */
-  private iosYaw: number | null = null;
+  /** iOS: slowly-estimated yaw offset from the gyro frame to north. */
+  private compass = new CompassYawFilter();
   source: AttitudeReading['source'] | null = null;
 
   onReading(f: Listener) {
@@ -107,7 +105,7 @@ export class OrientationSource {
   stop() {
     this.stopFns.forEach((f) => f());
     this.stopFns = [];
-    this.iosYaw = null;
+    this.compass.reset();
     this.source = null;
   }
 
@@ -170,24 +168,14 @@ export class OrientationSource {
       if (sawAbsoluteEvent) return;
       if (e.alpha == null || e.beta == null || e.gamma == null) return;
       eulerToQuaternion(e.alpha, e.beta, e.gamma, q);
-      applyScreenAngle(q, screenAngle());
 
-      const heading = (e as DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number })
-        .webkitCompassHeading;
-      const accuracy = (e as unknown as { webkitCompassAccuracy?: number }).webkitCompassAccuracy;
-      if (heading != null && !Number.isNaN(heading) && (accuracy == null || accuracy >= 0)) {
-        // iOS: compass alpha = 360° − heading; correct the relative alpha toward it.
-        const target = wrap((360 - heading - e.alpha) * DEG);
-        if (this.iosYaw == null) this.iosYaw = target;
-        else this.iosYaw = wrap(this.iosYaw + wrap(target - this.iosYaw) * 0.05);
-        q.premultiply(yawQuaternion(this.iosYaw));
-        this.emit({ quaternion: q, absolute: true, source: 'ios-compass' });
-        return;
-      }
-      if (this.iosYaw != null) {
-        // Compass briefly unavailable on iOS: keep the last correction.
-        q.premultiply(yawQuaternion(this.iosYaw));
-        this.emit({ quaternion: q, absolute: true, source: 'ios-compass' });
+      const ev = e as DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number };
+      // iOS: the gyro attitude (q) drives all motion; the compass only slowly sets north.
+      const yaw = this.compass.update(q, ev.webkitCompassHeading, ev.webkitCompassAccuracy, performance.now());
+      applyScreenAngle(q, screenAngle());
+      if (yaw != null) {
+        q.premultiply(yawQuaternion(yaw));
+        this.emit({ quaternion: q, absolute: true, source: 'ios-compass', calibrating: !this.compass.confident });
         return;
       }
       this.emit({ quaternion: q, absolute: !!e.absolute, source: 'deviceorientation' });

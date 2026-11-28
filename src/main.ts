@@ -690,7 +690,13 @@ function updateStatus() {
   parts.push(approx ? '<span class="warn">Location approximate</span>' : formatLatLon(loc.lat, loc.lon));
   if (state.mode === 'sensor') {
     const r = state.lastReading;
-    parts.push(r?.absolute ? 'Compass ✓' : '<span class="warn">No compass</span>');
+    parts.push(
+      !r?.absolute
+        ? '<span class="warn">No compass</span>'
+        : r.calibrating
+          ? '<span class="warn">Compass locking… hold phone flatter</span>'
+          : 'Compass ✓',
+    );
   }
   $('status').innerHTML = parts.join(' · ');
 }

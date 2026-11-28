@@ -11,7 +11,7 @@ export class AttitudeSmoother {
 
   constructor(
     /** Time constant (s) when still. */
-    private slowTau = 0.22,
+    private slowTau = 0.35,
     /** Time constant (s) during fast motion. */
     private fastTau = 0.035,
     /** Angular gap (rad) at which we switch fully to fast tracking. */
