@@ -66,15 +66,39 @@ describe('AttitudeSmoother', () => {
     expect(s.current.angleTo(target)).toBeLessThan(1e-3);
   });
 
-  it('follows large motions faster than small jitter (relative)', () => {
-    const run = (deg: number) => {
-      const s = new AttitudeSmoother();
-      s.update(new Quaternion(), 0.016);
-      const t = yawQuaternion((deg * Math.PI) / 180);
-      s.update(t, 0.016);
-      return 1 - s.current.angleTo(t) / ((deg * Math.PI) / 180); // fraction closed in one frame
-    };
-    expect(run(20)).toBeGreaterThan(run(0.5) * 2);
+  it('slow, steady turning produces steady motion: no lag build-up then sudden kick', () => {
+    const s = new AttitudeSmoother();
+    const dt = 1 / 60;
+    const steps: number[] = [];
+    let prev = new Quaternion();
+    s.update(new Quaternion(), dt);
+    for (let i = 1; i < 600; i++) {
+      // 3°/s pan, like slowly sweeping across the sky
+      const out = s.update(yawQuaternion((3 * Math.PI) / 180 * i * dt), dt).clone();
+      if (i > 120) steps.push(out.angleTo(prev));
+      prev = out;
+    }
+    const mean = steps.reduce((a, b) => a + b, 0) / steps.length;
+    expect(Math.max(...steps)).toBeLessThan(mean * 1.15);
+    expect(Math.min(...steps)).toBeGreaterThan(mean * 0.85);
+  });
+
+  it('keeps lag small while turning and suppresses jitter when still', () => {
+    const dt = 1 / 60;
+    // Turning at 30°/s: lag stays under ~1°.
+    const a = new AttitudeSmoother();
+    let target = new Quaternion();
+    for (let i = 0; i < 180; i++) a.update((target = yawQuaternion((30 * Math.PI) / 180 * i * dt)), dt);
+    expect(a.current.angleTo(target) / (Math.PI / 180)).toBeLessThan(1);
+    // Holding still with ±0.3° sensor noise: output wobble is much smaller.
+    const b = new AttitudeSmoother();
+    let maxDev = 0;
+    for (let i = 0; i < 600; i++) {
+      const n = ((i * 7919) % 13) / 12 - 0.5; // deterministic noise in [-0.5, 0.5]
+      b.update(yawQuaternion((0.6 * n * Math.PI) / 180), dt);
+      if (i > 120) maxDev = Math.max(maxDev, b.current.angleTo(new Quaternion()) / (Math.PI / 180));
+    }
+    expect(maxDev).toBeLessThan(0.15);
   });
 });
 

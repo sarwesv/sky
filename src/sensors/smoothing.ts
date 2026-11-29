@@ -1,38 +1,56 @@
 import { Quaternion } from 'three';
 
 /**
- * Adaptive attitude smoothing. The fused sensor output is already gyro-stabilised,
- * but the magnetometer correction adds jitter. When the phone is held still,
- * smooth heavily. When it moves, follow quickly so the sky doesn't lag behind.
+ * Attitude smoothing as a "1€ filter" on rotations (Casiez et al., 2012).
+ *
+ * The amount of smoothing depends on how fast the phone is *turning* (a smoothed
+ * angular speed), not on how far the view lags behind. Holding still gives heavy
+ * smoothing and no jitter. Turning gives light smoothing and little lag. Because the
+ * speed estimate changes gradually, there is no threshold the view can suddenly snap
+ * past. An earlier lag-based version did that during slow movements: the lag built up,
+ * crossed the threshold, and the view jumped forward.
  */
 export class AttitudeSmoother {
   readonly current = new Quaternion();
+  private prevTarget = new Quaternion();
   private initialised = false;
+  /** Smoothed angular speed of the input (rad/s). */
+  private speed = 0;
 
   constructor(
-    /** Time constant (s) when still. */
-    private slowTau = 0.35,
-    /** Time constant (s) during fast motion. */
-    private fastTau = 0.035,
-    /** Angular gap (rad) at which we switch fully to fast tracking. */
-    private fastAngle = (4 * Math.PI) / 180,
+    /** Cutoff frequency (Hz) when still: lower = steadier. */
+    private minCutoff = 0.9,
+    /** How quickly the cutoff rises with angular speed (Hz per rad/s). */
+    private beta = 9,
+    /** Cutoff (Hz) for smoothing the speed estimate itself. */
+    private speedCutoff = 1.2,
   ) {}
 
   reset() {
     this.initialised = false;
+    this.speed = 0;
+  }
+
+  private static alpha(cutoffHz: number, dt: number) {
+    const tau = 1 / (2 * Math.PI * cutoffHz);
+    return 1 / (1 + tau / dt);
   }
 
   update(target: Quaternion, dt: number): Quaternion {
-    if (!this.initialised) {
-      this.current.copy(target);
-      this.initialised = true;
+    if (!this.initialised || !(dt > 0)) {
+      if (!this.initialised) {
+        this.current.copy(target);
+        this.prevTarget.copy(target);
+        this.initialised = true;
+      }
       return this.current;
     }
-    const gap = this.current.angleTo(target);
-    const t = Math.min(gap / this.fastAngle, 1);
-    const tau = this.slowTau + (this.fastTau - this.slowTau) * t;
-    const k = 1 - Math.exp(-Math.max(dt, 0) / tau);
-    this.current.slerp(target, k);
+    dt = Math.min(dt, 0.1);
+    const rawSpeed = this.prevTarget.angleTo(target) / dt;
+    this.prevTarget.copy(target);
+    this.speed += (rawSpeed - this.speed) * AttitudeSmoother.alpha(this.speedCutoff, dt);
+    const cutoff = this.minCutoff + this.beta * this.speed;
+    this.current.slerp(target, AttitudeSmoother.alpha(cutoff, dt));
     return this.current;
   }
 }
